@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eventmesh"
+version = "0.1.0"
+description = "EventMesh DSL and code generator for event-driven Go microservices"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "textX>=4.0",
+    "Jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["dsl*", "generator*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
