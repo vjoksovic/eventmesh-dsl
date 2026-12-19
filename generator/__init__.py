@@ -12,6 +12,7 @@ from generator.ir import (
     SubscriptionIR,
     SystemIR,
 )
+from generator.prepare import prepare
 
 __all__ = [
     "DSL_TO_GO_TYPE",
@@ -24,4 +25,5 @@ __all__ = [
     "SubscriptionIR",
     "ServiceIR",
     "SystemIR",
+    "prepare",
 ]
