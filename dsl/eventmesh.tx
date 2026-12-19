@@ -1,0 +1,46 @@
+// EventMesh's concrete syntax. Semantic constraints are checked by the validator.
+System:
+    'system' name=ID '{'
+        broker=Broker
+        events*=Event
+        services*=Service
+    '}'
+;
+
+Broker:
+    'broker' '{'
+        'host' host=STRING
+        'port' port=INT
+    '}'
+;
+
+Event:
+    'event' name=ID '{' fields*=Field '}'
+;
+
+Field:
+    name=ID ':' type=FieldType required?='required'
+;
+
+FieldType:
+    'string' | 'int' | 'float' | 'bool' | 'uuid' | 'timestamp'
+;
+
+Service:
+    'service' name=ID '{'
+        'port' port=INT
+        (
+            'publishes' publishes+=[Event][',']
+          | 'subscribes' subscribes+=[Event][',']
+          | endpoints+=Endpoint
+        )*
+    '}'
+;
+
+Endpoint:
+    'endpoint' method=HTTPMethod path=STRING 'handler' handler=ID
+;
+
+HTTPMethod:
+    'GET' | 'POST' | 'PUT' | 'DELETE'
+;
