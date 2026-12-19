@@ -1,0 +1,125 @@
+"""Static semantic checks for a parsed EventMesh textX model."""
+
+from __future__ import annotations
+
+import re
+
+from textx import TextXSemanticError, get_location
+from textx.model import get_model
+
+
+GO_KEYWORDS = frozenset(
+    "break case chan const continue default defer else fallthrough for func go "
+    "goto if import interface map package range return select struct switch type var".split()
+)
+GO_INITIALISMS = frozenset(
+    "API ASCII CPU CSS DNS EOF GUID HTML HTTP HTTPS ID IP JSON QPS RAM RPC "
+    "SMTP SQL SSH TCP TLS TTL UDP UI UID UUID URI URL UTF8 VM XML".split()
+)
+
+
+def go_identifier(name: str) -> str:
+    """Convert a DSL name to the exported Go spelling used by the generator."""
+    words = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", name)
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", words)
+    words = words.replace("_", " ").split()
+    return "".join(
+        word.upper() if word.upper() in GO_INITIALISMS else word.capitalize()
+        for word in words
+    )
+
+
+def _error(message: str, obj, location: dict | None = None) -> None:
+    raise TextXSemanticError(message, **(location or get_location(obj)))
+
+
+def _port_location(service) -> dict:
+    """Locate the port declaration rather than the service header."""
+    model = get_model(service)
+    start = service._tx_position
+    source = model._tx_parser.input
+    match = re.search(rf"\bport\s+{service.port}\b", source[start:service._tx_position_end])
+    if match is None:
+        return get_location(service)
+    line, col = model._tx_parser.pos_to_linecol(start + match.start())
+    return {**get_location(service), "line": line, "col": col, "nchar": len(match.group())}
+
+
+def _check_names(items, kind: str) -> None:
+    seen_names = {}
+    seen_go_names = {}
+    for item in items:
+        previous = seen_names.get(item.name)
+        if previous is not None:
+            _error(
+                f"Duplicate {kind} name '{item.name}' "
+                f"(first declared on line {get_location(previous)['line']})",
+                item,
+            )
+        seen_names[item.name] = item
+
+        converted = go_identifier(item.name)
+        if not converted:
+            _error(f"{kind} name '{item.name}' has no Go identifier", item)
+        previous = seen_go_names.get(converted)
+        if previous is not None:
+            _error(
+                f"{kind} names '{previous.name}' and '{item.name}' "
+                f"both map to Go identifier '{converted}'",
+                item,
+            )
+        seen_go_names[converted] = item
+
+
+def validate(model) -> None:
+    """Raise TextXSemanticError at the offending declaration, or return None."""
+    _check_names(model.events, "Event")
+    _check_names(model.services, "Service")
+
+    seen_ports = {}
+    for service in model.services:
+        previous = seen_ports.get(service.port)
+        if previous is not None:
+            _error(
+                f"Duplicate service port {service.port} "
+                f"(first used by '{previous.name}' on line {_port_location(previous)['line']})",
+                service,
+                _port_location(service),
+            )
+        seen_ports[service.port] = service
+
+    for event in model.events:
+        seen_fields = {}
+        seen_go_fields = {}
+        for field in event.fields:
+            previous = seen_fields.get(field.name)
+            if previous is not None:
+                _error(
+                    f"Duplicate field name '{field.name}' in Event '{event.name}' "
+                    f"(first declared on line {get_location(previous)['line']})",
+                    field,
+                )
+            seen_fields[field.name] = field
+
+            if field.name in GO_KEYWORDS:
+                _error(
+                    f"Field name '{field.name}' in Event '{event.name}' "
+                    "is a reserved Go keyword",
+                    field,
+                )
+
+            converted = go_identifier(field.name)
+            if not converted:
+                _error(
+                    f"Field name '{field.name}' in Event '{event.name}' "
+                    "has no Go identifier",
+                    field,
+                )
+            previous = seen_go_fields.get(converted)
+            if previous is not None:
+                _error(
+                    f"Fields '{previous.name}' and '{field.name}' in Event "
+                    f"'{event.name}' both map to Go identifier '{converted}'",
+                    field,
+                )
+            seen_go_fields[converted] = field
