@@ -13,6 +13,7 @@ from generator.ir import (
     SystemIR,
 )
 from generator.prepare import prepare
+from generator.writer import FileWriter, WriteError
 
 __all__ = [
     "DSL_TO_GO_TYPE",
@@ -26,4 +27,6 @@ __all__ = [
     "ServiceIR",
     "SystemIR",
     "prepare",
+    "FileWriter",
+    "WriteError",
 ]
