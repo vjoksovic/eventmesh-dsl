@@ -21,6 +21,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["dsl*", "generator*"]
 
+[tool.setuptools.package-data]
+dsl = ["*.tx"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
