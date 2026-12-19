@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 
 from textx import TextXSemanticError, get_location
 from textx.model import get_model
@@ -16,6 +17,10 @@ GO_INITIALISMS = frozenset(
     "API ASCII CPU CSS DNS EOF GUID HTML HTTP HTTPS ID IP JSON QPS RAM RPC "
     "SMTP SQL SSH TCP TLS TTL UDP UI UID UUID URI URL UTF8 VM XML".split()
 )
+
+
+class EventMeshWarning(UserWarning):
+    """A nonblocking static semantic warning from an EventMesh model."""
 
 
 def go_identifier(name: str) -> str:
@@ -72,7 +77,7 @@ def _check_names(items, kind: str) -> None:
 
 
 def validate(model) -> None:
-    """Raise TextXSemanticError at the offending declaration, or return None."""
+    """Raise for invalid models and warn about published, unconsumed events."""
     _check_names(model.events, "Event")
     _check_names(model.services, "Service")
 
@@ -123,3 +128,33 @@ def validate(model) -> None:
                     field,
                 )
             seen_go_fields[converted] = field
+
+    publishers = {event: set() for event in model.events}
+    subscribers = {event: set() for event in model.events}
+    for service in model.services:
+        for event in service.publishes:
+            publishers[event].add(service.name)
+        for event in service.subscribes:
+            subscribers[event].add(service.name)
+
+    # Report errors before warnings so invalid models never proceed as warning-only.
+    for event in model.events:
+        if subscribers[event] and not publishers[event]:
+            services = ", ".join(sorted(subscribers[event]))
+            _error(
+                f"Dead event '{event.name}': subscribed by {services} "
+                "but never published",
+                event,
+            )
+
+    for event in model.events:
+        if publishers[event] and not subscribers[event]:
+            services = ", ".join(sorted(publishers[event]))
+            location = get_location(event)
+            warnings.warn_explicit(
+                f"Event '{event.name}' is published by {services} "
+                "but has no subscribers",
+                EventMeshWarning,
+                filename=location["filename"] or "<string>",
+                lineno=location["line"],
+            )
