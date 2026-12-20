@@ -23,6 +23,7 @@ include = ["dsl*", "generator*"]
 
 [tool.setuptools.package-data]
 dsl = ["*.tx"]
+generator = ["templates/*.j2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
