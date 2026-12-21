@@ -1,0 +1,61 @@
+package app
+
+import (
+	"context"
+
+	"{{ system.go_module }}/pkg/mesh"
+{% if service.has_http %}
+	genhttp "{{ system.go_module }}/services/{{ service.slug }}/gen/http"
+{% endif %}
+{% if service.has_subscribers %}
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/messaging"
+{% endif %}
+)
+
+type Handlers struct {
+{% for subscription in service.subscribes %}
+	{{ subscription.handler_field }} messaging.{{ subscription.handler_interface }}
+{% endfor %}
+{% if service.has_http %}
+	HTTP genhttp.{{ service.http_handler_interface }}
+{% endif %}
+}
+
+func Run(cfg mesh.Config, handlers Handlers) error {
+	ctx := context.Background()
+	logger := mesh.NewLogger(cfg.ServiceName)
+
+	client, err := mesh.NewBrokerClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	if err := client.EnsureExchange(ctx, cfg.Exchange); err != nil {
+		return err
+	}
+
+{% for subscription in service.subscribes %}
+	consumer{{ subscription.event.name }} := messaging.New{{ subscription.event.name }}Consumer(
+		client,
+		cfg.Exchange,
+		handlers.{{ subscription.handler_field }},
+	)
+	go func() {
+		if err := consumer{{ subscription.event.name }}.Start(ctx); err != nil {
+			logger.Error("consumer stopped", "event", "{{ subscription.event.name }}", "error", err)
+		}
+	}()
+{% endfor %}
+
+{% if service.has_http %}
+	server := mesh.NewHTTPServer(cfg.HTTPAddr())
+	genhttp.RegisterRoutes(server, handlers.HTTP)
+	logger.Info("http server starting", "addr", cfg.HTTPAddr())
+	return server.Start(ctx)
+{% else %}
+	logger.Info("service started", "service", cfg.ServiceName)
+	<-ctx.Done()
+	return ctx.Err()
+{% endif %}
+}

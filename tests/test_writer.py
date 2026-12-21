@@ -145,7 +145,7 @@ def test_ensure_skeletons_writes_todo_files_only_once(tmp_path: Path) -> None:
 
     assert go_mod in created or go_mod.resolve() in {path.resolve() for path in created}
     assert "module github.com/eventmesh/ecommerce" in go_mod.read_text(encoding="utf-8")
-    assert "TODO" in main_go.read_text(encoding="utf-8")
+    assert "app.Run" in main_go.read_text(encoding="utf-8")
     handlers_text = handlers.read_text(encoding="utf-8")
     assert "TODO" in handlers_text
     assert "OrderServiceHTTPHandler" in handlers_text
