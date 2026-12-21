@@ -1,0 +1,55 @@
+package messaging
+
+import (
+	"context"
+
+	"{{ system.go_module }}/pkg/mesh"
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/events"
+)
+
+{% for subscription in service.subscribes %}
+type {{ subscription.handler_interface }} interface {
+	Handle(events.{{ subscription.event.name }}) error
+}
+
+type {{ subscription.event.name }}Consumer struct {
+	client   mesh.BrokerClient
+	exchange string
+	queue    string
+	handler  {{ subscription.handler_interface }}
+}
+
+func New{{ subscription.event.name }}Consumer(
+	client mesh.BrokerClient,
+	exchange string,
+	handler {{ subscription.handler_interface }},
+) *{{ subscription.event.name }}Consumer {
+	return &{{ subscription.event.name }}Consumer{
+		client:   client,
+		exchange: exchange,
+		queue:    "{{ subscription.queue_name }}",
+		handler:  handler,
+	}
+}
+
+func (c *{{ subscription.event.name }}Consumer) Start(ctx context.Context) error {
+	if err := c.client.EnsureQueue(ctx, c.exchange, c.queue, "{{ subscription.event.routing_key }}"); err != nil {
+		return err
+	}
+	return c.client.Consume(ctx, c.queue, c.consume)
+}
+
+// consume is the Template Method flow: deserialize, validate, invoke handler.
+// A nil error Acks the delivery; a non-nil error Nacks it.
+func (c *{{ subscription.event.name }}Consumer) consume(ctx context.Context, body []byte) error {
+	var event events.{{ subscription.event.name }}
+	if err := mesh.UnmarshalEvent(body, &event); err != nil {
+		return err
+	}
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	return c.handler.Handle(event)
+}
+
+{% endfor %}

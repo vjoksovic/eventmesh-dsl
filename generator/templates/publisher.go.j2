@@ -1,0 +1,27 @@
+package messaging
+
+import (
+	"context"
+
+	"{{ system.go_module }}/pkg/mesh"
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/events"
+)
+
+{% for event in service.publishes %}
+type {{ event.name }}Publisher struct {
+	client   mesh.BrokerClient
+	exchange string
+}
+
+func New{{ event.name }}Publisher(client mesh.BrokerClient, exchange string) *{{ event.name }}Publisher {
+	return &{{ event.name }}Publisher{client: client, exchange: exchange}
+}
+
+func (p *{{ event.name }}Publisher) Publish(ctx context.Context, event events.{{ event.name }}) error {
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	return p.client.Publish(ctx, p.exchange, "{{ event.routing_key }}", event)
+}
+
+{% endfor %}
