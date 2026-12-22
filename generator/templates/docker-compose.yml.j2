@@ -1,0 +1,24 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    hostname: {{ system.broker.host }}
+    ports:
+      - "{{ system.broker.port }}:{{ system.broker.port }}"
+      - "15672:15672"
+
+{% for service in system.services %}
+  {{ service.slug }}:
+    build:
+      context: .
+      dockerfile: services/{{ service.slug }}/Dockerfile
+    ports:
+      - "{{ service.port }}:{{ service.port }}"
+    environment:
+      BROKER_HOST: {{ system.broker.host }}
+      BROKER_PORT: "{{ system.broker.port }}"
+      BROKER_EXCHANGE: {{ system.broker.exchange }}
+      HTTP_PORT: "{{ service.port }}"
+    depends_on:
+      - rabbitmq
+
+{% endfor %}
