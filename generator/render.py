@@ -61,7 +61,7 @@ def generate_messaging(system: SystemIR, output_dir: str | Path) -> FileWriter:
 
 
 def generate_services(system: SystemIR, output_dir: str | Path) -> FileWriter:
-    """Generate messaging, HTTP wiring, app bootstrap, and one-time skeletons."""
+    """Generate services, Docker infrastructure, and one-time skeletons."""
     writer = generate_messaging(system, output_dir)
     prepared = prepare(system)
 
@@ -80,6 +80,19 @@ def generate_services(system: SystemIR, output_dir: str | Path) -> FileWriter:
             template="app.go.j2",
             element=service.name,
         )
+        writer.write_generated(
+            Path("services") / service.slug / "Dockerfile",
+            render_template("Dockerfile.j2", service=service),
+            template="Dockerfile.j2",
+            element=service.name,
+        )
+
+    writer.write_generated(
+        "docker-compose.yml",
+        render_template("docker-compose.yml.j2", system=prepared),
+        template="docker-compose.yml.j2",
+        element=prepared.name,
+    )
 
     writer.ensure_skeletons(prepared)
     writer.cleanup_stale_gen()
