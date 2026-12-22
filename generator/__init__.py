@@ -13,7 +13,7 @@ from generator.ir import (
     SystemIR,
 )
 from generator.prepare import prepare
-from generator.render import generate_messaging, render_template
+from generator.render import generate_messaging, generate_services, render_template
 from generator.writer import FileWriter, WriteError
 
 __all__ = [
@@ -29,6 +29,7 @@ __all__ = [
     "SystemIR",
     "prepare",
     "generate_messaging",
+    "generate_services",
     "render_template",
     "FileWriter",
     "WriteError",

@@ -1,0 +1,19 @@
+package http
+
+import (
+	"net/http"
+
+	"{{ system.go_module }}/pkg/mesh"
+)
+
+type {{ service.http_handler_interface }} interface {
+{% for endpoint in service.endpoints %}
+	{{ endpoint.handler_name }}(w http.ResponseWriter, r *http.Request)
+{% endfor %}
+}
+
+func RegisterRoutes(server *mesh.HTTPServer, handler {{ service.http_handler_interface }}) {
+{% for endpoint in service.endpoints %}
+	server.Handle("{{ endpoint.method }}", "{{ endpoint.path }}", handler.{{ endpoint.handler_name }})
+{% endfor %}
+}

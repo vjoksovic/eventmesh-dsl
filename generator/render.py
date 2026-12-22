@@ -1,4 +1,4 @@
-"""Render domain and messaging sources from a prepared SystemIR."""
+"""Render generated services and one-time skeletons from a prepared SystemIR."""
 
 from __future__ import annotations
 
@@ -57,4 +57,30 @@ def generate_messaging(system: SystemIR, output_dir: str | Path) -> FileWriter:
                 element=service.name,
             )
 
+    return writer
+
+
+def generate_services(system: SystemIR, output_dir: str | Path) -> FileWriter:
+    """Generate messaging, HTTP wiring, app bootstrap, and one-time skeletons."""
+    writer = generate_messaging(system, output_dir)
+    prepared = prepare(system)
+
+    for service in prepared.services:
+        gen_root = Path("services") / service.slug / "gen"
+        if service.has_http:
+            writer.write_generated(
+                gen_root / "http" / "router.go",
+                render_template("router.go.j2", system=prepared, service=service),
+                template="router.go.j2",
+                element=service.name,
+            )
+        writer.write_generated(
+            gen_root / "app" / "app.go",
+            render_template("app.go.j2", system=prepared, service=service),
+            template="app.go.j2",
+            element=service.name,
+        )
+
+    writer.ensure_skeletons(prepared)
+    writer.cleanup_stale_gen()
     return writer

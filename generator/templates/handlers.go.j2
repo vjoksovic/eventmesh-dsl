@@ -1,0 +1,44 @@
+package handlers
+
+import (
+{% if service.has_http %}
+	"net/http"
+{% endif %}
+{% if service.has_subscribers %}
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/events"
+{% endif %}
+{% if service.has_http %}
+	genhttp "{{ system.go_module }}/services/{{ service.slug }}/gen/http"
+{% endif %}
+{% if service.has_subscribers %}
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/messaging"
+{% endif %}
+)
+
+// TODO: implement business logic for {{ service.name }}.
+
+{% for subscription in service.subscribes %}
+type {{ subscription.handler_interface }} struct{}
+
+func (h {{ subscription.handler_interface }}) Handle(event events.{{ subscription.event.name }}) error {
+	// TODO: handle {{ subscription.event.name }}
+	_ = event
+	return nil
+}
+
+var _ messaging.{{ subscription.handler_interface }} = {{ subscription.handler_interface }}{}
+
+{% endfor %}
+{% if service.has_http %}
+type {{ service.http_handler_interface }} struct{}
+
+{% for endpoint in service.endpoints %}
+func (h {{ service.http_handler_interface }}) {{ endpoint.handler_name }}(w http.ResponseWriter, r *http.Request) {
+	// TODO: implement {{ endpoint.handler_name }}
+	_ = r
+	_ = w
+}
+
+{% endfor %}
+var _ genhttp.{{ service.http_handler_interface }} = {{ service.http_handler_interface }}{}
+{% endif %}

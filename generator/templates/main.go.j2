@@ -1,0 +1,30 @@
+package main
+
+import (
+	"log"
+
+	"{{ system.go_module }}/pkg/mesh"
+	"{{ system.go_module }}/services/{{ service.slug }}/gen/app"
+	"{{ system.go_module }}/services/{{ service.slug }}/internal/handlers"
+)
+
+func main() {
+	cfg := mesh.LoadConfigFromEnv(mesh.Config{
+		ServiceName: "{{ service.slug }}",
+		BrokerHost:  "{{ system.broker.host }}",
+		BrokerPort:  {{ system.broker.port }},
+		Exchange:    "{{ system.broker.exchange }}",
+		HTTPPort:    {{ service.port }},
+	})
+
+	if err := app.Run(cfg, app.Handlers{
+{% for subscription in service.subscribes %}
+		{{ subscription.handler_field }}: handlers.{{ subscription.handler_interface }}{},
+{% endfor %}
+{% if service.has_http %}
+		HTTP: handlers.{{ service.http_handler_interface }}{},
+{% endif %}
+	}); err != nil {
+		log.Fatal(err)
+	}
+}
