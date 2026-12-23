@@ -67,10 +67,21 @@ func TestConfigServicePortFallbackAndInvalidPorts(t *testing.T) {
 
 func TestJSONEventHelpers(t *testing.T) {
 	type sample struct {
-		OrderID string `json:"orderId"`
+		OrderID     string    `json:"orderId"`
+		TotalAmount float64   `json:"totalAmount"`
+		Paid        bool      `json:"paid"`
+		CreatedAt   time.Time `json:"createdAt"`
 	}
 
-	data, err := MarshalEvent(sample{OrderID: "abc-123"})
+	ts := time.Date(2026, 12, 24, 10, 30, 0, 0, time.UTC)
+	want := sample{
+		OrderID:     "abc-123",
+		TotalAmount: 149.95,
+		Paid:        true,
+		CreatedAt:   ts,
+	}
+
+	data, err := MarshalEvent(want)
 	if err != nil {
 		t.Fatalf("MarshalEvent() error: %v", err)
 	}
@@ -79,8 +90,40 @@ func TestJSONEventHelpers(t *testing.T) {
 	if err := UnmarshalEvent(data, &decoded); err != nil {
 		t.Fatalf("UnmarshalEvent() error: %v", err)
 	}
-	if decoded.OrderID != "abc-123" {
-		t.Fatalf("decoded OrderID = %q, want %q", decoded.OrderID, "abc-123")
+	if decoded != want {
+		t.Fatalf("decoded = %+v, want %+v", decoded, want)
+	}
+
+	if _, err := MarshalEvent(make(chan int)); err == nil {
+		t.Fatal("MarshalEvent(chan) expected error, got nil")
+	}
+	if err := UnmarshalEvent([]byte(`{"orderId":`), &decoded); err == nil {
+		t.Fatal("UnmarshalEvent(invalid JSON) expected error, got nil")
+	}
+}
+
+func TestWriteJSONAndWriteError(t *testing.T) {
+	rec := httptest.NewRecorder()
+	WriteJSON(rec, http.StatusCreated, map[string]string{"id": "ord-1"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("WriteJSON status = %d, want 201", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil || payload["id"] != "ord-1" {
+		t.Fatalf("WriteJSON body = %q, err = %v", rec.Body.String(), err)
+	}
+
+	errRec := httptest.NewRecorder()
+	WriteError(errRec, http.StatusBadRequest, "invalid order")
+	if errRec.Code != http.StatusBadRequest {
+		t.Fatalf("WriteError status = %d, want 400", errRec.Code)
+	}
+	var errPayload map[string]string
+	if err := json.Unmarshal(errRec.Body.Bytes(), &errPayload); err != nil || errPayload["error"] != "invalid order" {
+		t.Fatalf("WriteError body = %q, err = %v", errRec.Body.String(), err)
 	}
 }
 
@@ -163,6 +206,84 @@ func TestHTTPServerShutdownBeforeStartIsNoop(t *testing.T) {
 	srv := NewHTTPServer(":8081")
 	if err := srv.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown() before Start() error = %v, want nil", err)
+	}
+}
+
+func TestHTTPServerGracefulShutdownDrainsInFlightRequest(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	srv := NewHTTPServer("127.0.0.1:0")
+	srv.Handle(http.MethodGet, "/slow", func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		WriteJSON(w, http.StatusOK, map[string]string{"done": "true"})
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Start(ctx)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	var addr string
+	for time.Now().Before(deadline) {
+		addr = srv.Addr()
+		if addr != "127.0.0.1:0" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if addr == "127.0.0.1:0" {
+		cancel()
+		t.Fatal("server did not bind to an ephemeral port in time")
+	}
+
+	respCh := make(chan *http.Response, 1)
+	reqErrCh := make(chan error, 1)
+	go func() {
+		resp, err := http.Get(fmt.Sprintf("http://%s/slow", addr))
+		if err != nil {
+			reqErrCh <- err
+			return
+		}
+		respCh <- resp
+	}()
+
+	<-started
+	cancel() // Begin graceful shutdown while /slow is still in flight.
+	close(release)
+
+	select {
+	case err := <-reqErrCh:
+		t.Fatalf("in-flight request failed during graceful shutdown: %v", err)
+	case resp := <-respCh:
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("in-flight status = %d, want 200", resp.StatusCode)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for in-flight response")
+	}
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("Start() error = %v, want nil", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for server shutdown")
+	}
+}
+
+func TestHTTPServerStartWithCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	srv := NewHTTPServer("127.0.0.1:0")
+	if err := srv.Start(ctx); err == nil {
+		t.Fatal("Start() with cancelled context expected error, got nil")
 	}
 }
 
