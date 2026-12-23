@@ -4,17 +4,39 @@
 package mesh
 
 import (
-	"errors"
+	"io"
 	"log/slog"
 	"os"
+	"strings"
 )
 
-// ErrNotImplemented is returned by stubbed runtime methods until their concrete
-// transport/server implementation is provided.
-var ErrNotImplemented = errors.New("mesh: not implemented")
-
-// NewLogger returns a structured JSON logger tagged with the given service name.
+// NewLogger returns a structured JSON logger writing to os.Stdout, tagged with
+// serviceName and configured with LOG_LEVEL (DEBUG, INFO, WARN, ERROR; default INFO).
 func NewLogger(serviceName string) *slog.Logger {
-	handler := slog.NewJSONHandler(os.Stdout, nil)
+	return NewLoggerWithWriter(serviceName, os.Stdout, parseLogLevel(os.Getenv("LOG_LEVEL")))
+}
+
+// NewLoggerWithWriter returns a structured JSON logger writing to w at the given level.
+func NewLoggerWithWriter(serviceName string, w io.Writer, level slog.Level) *slog.Logger {
+	if w == nil {
+		w = os.Stdout
+	}
+	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})
+	if serviceName == "" {
+		return slog.New(handler)
+	}
 	return slog.New(handler).With("service", serviceName)
+}
+
+func parseLogLevel(raw string) slog.Level {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "DEBUG":
+		return slog.LevelDebug
+	case "WARN", "WARNING":
+		return slog.LevelWarn
+	case "ERROR":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
 }
