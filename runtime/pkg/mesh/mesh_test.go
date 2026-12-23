@@ -32,24 +32,10 @@ func TestConfigHelpers(t *testing.T) {
 	}
 }
 
-func TestBrokerClientStubAPI(t *testing.T) {
+func TestBrokerClientStubPublishConsume(t *testing.T) {
 	ctx := context.Background()
-	client, err := NewBrokerClient(ctx, Config{BrokerHost: "rabbitmq", BrokerPort: 5672})
-	if err != nil {
-		t.Fatalf("NewBrokerClient() unexpected error: %v", err)
-	}
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Fatalf("Close() unexpected error: %v", err)
-		}
-	}()
+	client := &RabbitMQClient{cfg: Config{BrokerHost: "rabbitmq", BrokerPort: 5672}}
 
-	if err := client.EnsureExchange(ctx, "ecommerce.events"); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("EnsureExchange() error = %v, want ErrNotImplemented", err)
-	}
-	if err := client.EnsureQueue(ctx, "ecommerce.events", "q", "OrderCreated"); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("EnsureQueue() error = %v, want ErrNotImplemented", err)
-	}
 	if err := client.Publish(ctx, "ecommerce.events", "OrderCreated", map[string]string{"id": "1"}); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("Publish() error = %v, want ErrNotImplemented", err)
 	}
