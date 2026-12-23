@@ -54,6 +54,8 @@ type amqpChannel interface {
 	ExchangeDeclare(name, kind string, durable, autoDelete, internal, noWait bool, args amqp.Table) error
 	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
 	QueueBind(name, key, exchange string, noWait bool, args amqp.Table) error
+	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
+	ConsumeWithContext(ctx context.Context, queue, consumer string, autoAck, exclusive, noLocal, noWait bool, args amqp.Table) (<-chan amqp.Delivery, error)
 	IsClosed() bool
 	Close() error
 }
@@ -251,14 +253,170 @@ func (c *RabbitMQClient) EnsureQueue(ctx context.Context, exchange, queue, routi
 
 // Publish marshals payload to JSON and publishes it to exchange using routingKey.
 func (c *RabbitMQClient) Publish(ctx context.Context, exchange, routingKey string, payload any) error {
-	_, _, _, _ = ctx, exchange, routingKey, payload
-	return ErrNotImplemented
+	if exchange == "" {
+		return errors.New("mesh: exchange name must not be empty")
+	}
+	if routingKey == "" {
+		return errors.New("mesh: routing key must not be empty")
+	}
+	if payload == nil {
+		return errors.New("mesh: payload must not be nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	body, err := MarshalEvent(payload)
+	if err != nil {
+		return fmt.Errorf("mesh: marshal event payload: %w", err)
+	}
+
+	msg := amqp.Publishing{
+		ContentType:  "application/json",
+		DeliveryMode: amqp.Persistent,
+		Timestamp:    time.Now().UTC(),
+		Body:         body,
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	ch, err := c.ensureChannelLocked(ctx)
+	if err != nil {
+		return err
+	}
+
+	if err := ch.PublishWithContext(ctx, exchange, routingKey, false, false, msg); err != nil {
+		if !c.isTransportClosedLocked() {
+			return fmt.Errorf("mesh: publish to exchange %q with routing key %q: %w", exchange, routingKey, err)
+		}
+		ch, err = c.reconnectLocked(ctx)
+		if err != nil {
+			return err
+		}
+		if err := ch.PublishWithContext(ctx, exchange, routingKey, false, false, msg); err != nil {
+			return fmt.Errorf("mesh: publish to exchange %q with routing key %q: %w", exchange, routingKey, err)
+		}
+	}
+
+	return nil
 }
 
 // Consume starts consuming messages from queue and dispatches each delivery to handler.
+// A nil error from handler Acks the delivery; a non-nil error Nacks it (without requeue).
+// Consume blocks until ctx is cancelled, the client is closed, or an unrecoverable error occurs.
 func (c *RabbitMQClient) Consume(ctx context.Context, queue string, handler MessageHandler) error {
-	_, _, _ = ctx, queue, handler
-	return ErrNotImplemented
+	if queue == "" {
+		return errors.New("mesh: queue name must not be empty")
+	}
+	if handler == nil {
+		return errors.New("mesh: message handler must not be nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	for {
+		consumerCh, err := c.openConsumerChannel(ctx)
+		if err != nil {
+			return err
+		}
+
+		deliveries, err := consumerCh.ConsumeWithContext(
+			ctx,
+			queue,
+			"",    // auto-generated consumer tag
+			false, // autoAck: explicit Ack/Nack per delivery
+			false, // exclusive
+			false, // noLocal
+			false, // noWait
+			nil,   // args
+		)
+		if err != nil {
+			_ = consumerCh.Close()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if c.isClosed() {
+				return ErrClientClosed
+			}
+			if recErr := c.reconnect(ctx); recErr != nil {
+				return fmt.Errorf("mesh: consume from queue %q: %w", queue, err)
+			}
+			continue
+		}
+
+		closedUnexpectedly, err := consumeLoop(ctx, deliveries, handler)
+		_ = consumerCh.Close()
+		if err != nil {
+			return err
+		}
+		if !closedUnexpectedly {
+			return nil
+		}
+		if c.isClosed() {
+			return ErrClientClosed
+		}
+		if err := c.reconnect(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+func consumeLoop(ctx context.Context, deliveries <-chan amqp.Delivery, handler MessageHandler) (closedUnexpectedly bool, err error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case delivery, ok := <-deliveries:
+			if !ok {
+				if ctx.Err() != nil {
+					return false, ctx.Err()
+				}
+				return true, nil
+			}
+			if err := handler(ctx, delivery.Body); err != nil {
+				_ = delivery.Nack(false, false)
+			} else {
+				_ = delivery.Ack(false)
+			}
+		}
+	}
+}
+
+func (c *RabbitMQClient) openConsumerChannel(ctx context.Context) (amqpChannel, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.closed {
+		return nil, ErrClientClosed
+	}
+	if c.conn == nil || c.conn.IsClosed() {
+		if _, err := c.reconnectLocked(ctx); err != nil {
+			return nil, err
+		}
+	}
+	ch, err := c.conn.Channel()
+	if err != nil {
+		if _, recErr := c.reconnectLocked(ctx); recErr != nil {
+			return nil, recErr
+		}
+		return c.conn.Channel()
+	}
+	return ch, nil
+}
+
+func (c *RabbitMQClient) reconnect(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, err := c.reconnectLocked(ctx)
+	return err
+}
+
+func (c *RabbitMQClient) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
 }
 
 // Close closes the underlying AMQP channel and connection.

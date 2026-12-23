@@ -32,18 +32,6 @@ func TestConfigHelpers(t *testing.T) {
 	}
 }
 
-func TestBrokerClientStubPublishConsume(t *testing.T) {
-	ctx := context.Background()
-	client := &RabbitMQClient{cfg: Config{BrokerHost: "rabbitmq", BrokerPort: 5672}}
-
-	if err := client.Publish(ctx, "ecommerce.events", "OrderCreated", map[string]string{"id": "1"}); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("Publish() error = %v, want ErrNotImplemented", err)
-	}
-	if err := client.Consume(ctx, "q", func(context.Context, []byte) error { return nil }); !errors.Is(err, ErrNotImplemented) {
-		t.Fatalf("Consume() error = %v, want ErrNotImplemented", err)
-	}
-}
-
 func TestJSONEventHelpers(t *testing.T) {
 	type sample struct {
 		OrderID string `json:"orderId"`
