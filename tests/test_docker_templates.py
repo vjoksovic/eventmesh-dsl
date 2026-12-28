@@ -12,7 +12,7 @@ def test_dockerfile_template_uses_output_root_as_build_context() -> None:
 
     rendered = render_template("Dockerfile.j2", service=order_service)
 
-    assert "COPY go.mod ./" in rendered
+    assert "COPY go.mod go.sum ./" in rendered
     assert "COPY pkg ./pkg" in rendered
     assert "COPY services/order-service ./services/order-service" in rendered
     assert "go build -o /out/service ./services/order-service" in rendered

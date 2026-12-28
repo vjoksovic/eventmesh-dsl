@@ -4,9 +4,10 @@
 
 FROM golang:1.23-alpine AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY pkg ./pkg
 COPY services/payment-service ./services/payment-service
+RUN go mod download
 RUN CGO_ENABLED=0 go build -o /out/service ./services/payment-service
 
 FROM alpine:3.20
