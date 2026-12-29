@@ -18,6 +18,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Go (for gofmt and E2E go build tests)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: runtime/go.mod
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -46,3 +51,9 @@ jobs:
 
       - name: Run Go tests
         run: go test -v ./...
+
+      - name: Build & test ECommerce reference demo
+        working-directory: examples/ecommerce
+        run: |
+          go build ./...
+          go test -v ./...
